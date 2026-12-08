@@ -1,0 +1,9 @@
+# Dependencias del servicio de autenticación (cada una explicada).
+fastapi>=0.110          # framework web: define las rutas y valida los datos
+uvicorn>=0.29           # servidor que ejecuta FastAPI (y habilita HTTPS)
+pyjwt[crypto]>=2.8      # crear y verificar tokens JWT (el extra [crypto] trae ES256)
+bcrypt>=4.1             # hash seguro de contraseñas con salt integrado
+email-validator>=2.1    # validar el formato del correo (pydantic EmailStr)
+# Solo para las pruebas:
+pytest>=8.0
+httpx>=0.27             # cliente HTTP que usa TestClient de FastAPI

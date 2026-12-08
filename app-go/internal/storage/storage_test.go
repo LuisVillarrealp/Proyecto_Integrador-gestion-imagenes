@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,5 +89,30 @@ func TestArchivos(t *testing.T) {
 	}
 	if _, err := a.Abrir("ok.png"); !errors.Is(err, models.ErrNoEncontrado) {
 		t.Errorf("Abrir de eliminado: error = %v", err)
+	}
+}
+
+func TestActividadLeerDevuelveLoRegistradoYSaltaLineasDanadas(t *testing.T) {
+	ruta := filepath.Join(t.TempDir(), "actividad.jsonl")
+	actividad, err := NuevaActividad(ruta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer actividad.Cerrar()
+	actividad.Registrar(models.Evento{Usuario: "u1", Operacion: "subir", Campana: "Redes", Resultado: "ok"})
+	actividad.Registrar(models.Evento{Usuario: "u2", Operacion: "listar", Resultado: "ok"})
+
+	// Una línea cortada (como tras un apagón) no debe impedir leer el resto.
+	archivo, _ := os.OpenFile(ruta, os.O_APPEND|os.O_WRONLY, 0o640)
+	archivo.WriteString(`{"fecha":"2026-12-0` + "\n")
+	archivo.Close()
+	actividad.Registrar(models.Evento{Usuario: "u3", Operacion: "eliminar", Resultado: "denegado"})
+
+	eventos, err := actividad.Leer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eventos) != 3 || eventos[0].Campana != "Redes" || eventos[2].Usuario != "u3" {
+		t.Errorf("eventos = %+v", eventos)
 	}
 }

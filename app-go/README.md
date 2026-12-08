@@ -42,10 +42,11 @@ prototipo usa tokens de prueba ficticios (ver [Autenticación](#autenticación))
 | Requisito | Estado |
 |---|---|
 | RF-SW-01 a RF-SW-06, RF-SW-09, RNF-SW-01 | Atendidos |
-| RF-SW-07 Asignación de campañas | Parcial: la visibilidad por campaña ya se aplica; la asignación la hace el Administrador en FastAPI (CU-06) |
-| RF-SW-08 Validar el JWT de FastAPI | Pendiente (semanas 11-12); el servidor ya está preparado con la interfaz `auth.Autenticador` |
-| RNF-SW-02 Subir 10 MB en menos de 10 s | Pendiente de medición en la red de dos sedes (semanas 13-14) |
-| CU-09 Estadísticas para el Administrador | Pendiente; los datos ya se registran en `data/actividad.jsonl` |
+| RF-SW-07 Asignación de campañas | Atendido: el Administrador las asigna con `gestionar` (CU-06) y Go las aplica en cada petición |
+| RF-SW-08 Validar el JWT de FastAPI | Atendido: `auth.FastAPI` consulta `POST /verificar` en cada petición (`-auth-url`) |
+| RNF-SW-02 Subir 10 MB en menos de 10 s | Medido en local con `scripts/e2e-auth.sh` (≈0,2 s; 10 clientes simultáneos ≈0,4 s). Falta repetirlo en la red de las dos sedes |
+| CU-09 Estadísticas para el Administrador | Atendido: `cliente estadisticas` (solo Administrador) resume `data/actividad.jsonl` |
+| CU-04, CU-05, CU-06 Registro, login y gestión | Atendidos con el servicio FastAPI (`auth-services/`) |
 
 **Cambio justificado respecto a la Fase 1-2:** la matriz inicial permitía a
 todos los empleados ver las imágenes públicas e internas. El documento de
@@ -207,6 +208,50 @@ también se pueden dar con variables de entorno.
 El cliente siempre verifica el certificado del servidor, nunca sigue
 redirecciones (el token no viaja a otro destino) y avisa si no puede conectarse.
 
+## Integración con el servicio de autenticación (FastAPI)
+
+El servidor Go **no guarda contraseñas ni decide quién es quién**: delega en
+`auth-services/` (FastAPI). El flujo es:
+
+1. `cliente registro` → Go reenvía a FastAPI → cuenta **pendiente**.
+2. Un Administrador la activa y le asigna campañas (`cliente gestionar`).
+3. `cliente login` → FastAPI valida con bcrypt y entrega un **JWT** de 30 minutos.
+4. En cada petición el cliente envía `Authorization: Bearer <token>`; Go le
+   pregunta a FastAPI (`POST /verificar`) quién es el dueño y qué rol y campañas
+   tiene **hoy**. Por eso desactivar una cuenta o quitarle campañas vale de inmediato.
+5. Si FastAPI no responde, Go **no deja pasar a nadie**: responde `503` y sigue
+   funcionando; al volver FastAPI, los mismos tokens sirven de nuevo.
+
+**Opciones del servidor para esto** (en lugar de `-auth-dev`):
+
+| Opción | Variable | Descripción |
+|---|---|---|
+| `-auth-url` | `PI_AUTH_URL` | URL HTTPS de FastAPI, p. ej. `https://10.10.0.51:9443` (`http` solo en loopback) |
+| `-auth-ca` | `PI_AUTH_CA` | Certificado de la CA que firmó el de FastAPI |
+
+**Comandos del cliente nuevos**
+
+| Comando | Quién | Ejemplo |
+|---|---|---|
+| `registro` | cualquiera | `PI_CONTRASENA=... bin/cliente registro -nombre "Ana" -correo ana@agencia.ec` |
+| `login` | cualquiera | `PI_CONTRASENA=... bin/cliente login -correo ana@agencia.ec` |
+| `usuarios` | Administrador | `bin/cliente usuarios` |
+| `gestionar` | Administrador | `bin/cliente gestionar -id 2 -estado activa -campanas "Camiseta 2026"` |
+| `desbloquear` | Administrador | `bin/cliente desbloquear -id 2` |
+| `estadisticas` | Administrador | `bin/cliente estadisticas -desde 2026-12-01` |
+
+La contraseña **nunca** se pasa como argumento (quedaría en el historial de la
+terminal): se lee de `PI_CONTRASENA` o de una línea de la entrada estándar.
+
+**Rutas del servidor Go:** `POST /auth/registro`, `POST /auth/login`,
+`GET /auth/usuarios`, `PATCH /auth/usuarios/{id}`,
+`POST /auth/usuarios/{id}/desbloquear` y `GET /estadisticas` (solo
+Administrador). El detalle del servicio está en `auth-services/README.md`.
+
+**Prueba de extremo a extremo** (arranca FastAPI y Go reales por HTTPS con una
+CA temporal y comprueba registro, login, rechazos, roles, bloqueo, caída de
+FastAPI, estadísticas y tiempos): `./scripts/e2e-auth.sh`
+
 ## Datos y archivos de prueba
 
 Todos son **ficticios**. Nunca se usan las imágenes reales de la camiseta.
@@ -243,10 +288,9 @@ reales: no abren ningún otro sistema y el servidor solo los acepta escuchando e
 loopback (`127.0.0.1`). Permiten probar los dos roles y la visibilidad por
 campaña.
 
-En la integración (semanas 11-12) se reemplazan por el JWT que emite FastAPI al
-iniciar sesión, de corta duración y verificado con la clave pública del
-servicio. Solo cambia la implementación de `auth.Autenticador`; el resto del
-código queda igual.
+En la integración real (`-auth-url`) se reemplazan por el JWT que emite FastAPI
+al iniciar sesión. Solo cambia la implementación de `auth.Autenticador`
+(`auth.Dev` → `auth.FastAPI`); el resto del código queda igual.
 
 **Nunca se publican:** claves privadas (`certs/`), la clave de firma de los JWT,
 contraseñas reales ni imágenes reales (`data/imagenes/`). Todo eso está en
@@ -323,8 +367,8 @@ la capa HTTP, TLS y el flujo completo del cliente contra un servidor real.
 
 ## Limitaciones conocidas
 
-- Autenticación con tokens de prueba hasta integrar el JWT de FastAPI (semanas 11-12).
-- La asignación de campañas a usuarios (CU-06) la hará FastAPI; hoy viene del archivo de prueba.
+- Go consulta a FastAPI en cada petición (así la revocación es inmediata); si FastAPI cae, el sistema deja de aceptar peticiones (503) en lugar de aceptar tokens sin comprobar.
+- Las estadísticas se calculan leyendo todo `actividad.jsonl` en cada consulta: suficiente para el prototipo, no para años de datos.
 - La sede la informa el cliente en la cabecera `X-Sede`; con la red del proyecto
   se podrá deducir de la IP de origen.
 - Los metadatos se guardan en un JSON que se reescribe completo en cada cambio
@@ -333,7 +377,6 @@ la capa HTTP, TLS y el flujo completo del cliente contra un servidor real.
 - Cada subida se carga en memoria antes de validarse (máximo 10 MB por petición).
 - La validación de formato revisa la firma y la cabecera de la imagen, no
   decodifica todos los píxeles.
-- Las estadísticas (CU-09) aún no se muestran en la aplicación.
 - El cliente es de consola; el tipo de interfaz final se define en la Fase 3.
 
 ## Autores y contribuciones
@@ -350,10 +393,10 @@ Las contribuciones se pueden verificar en el historial de commits del repositori
 
 - **Licencia:** GPL-3.0, ver `LICENSE` en la raíz del repositorio.
 - **Librerías:** solo la librería estándar de Go (BSD-3-Clause). Los
-  certificados se generan con OpenSSL.
+  certificados se generan con OpenSSL. El servicio FastAPI usa FastAPI, uvicorn, PyJWT y bcrypt (ver `auth-services/requirements.txt`).
 - **Imágenes de prueba:** generadas para este proyecto; son ficticias y no contienen material de la FEF.
 - **Declaración de uso de inteligencia artificial:** se utilizó Claude
   (Anthropic) como asistente para revisar requisitos, proponer el diseño, generar
-  y corregir código, escribir pruebas y redactar esta documentación. El equipo
+  y corregir código (Go y el servicio FastAPI de referencia), escribir pruebas y redactar esta documentación. El equipo
   revisó, ejecutó y probó todo el código entregado, tomó las decisiones de
   diseño y es capaz de explicarlo.

@@ -31,13 +31,14 @@ Aplicación en **Go** (cliente y servidor) integrada con autenticación en
 
 - *Etapa 1, Planeación del software:* entregada. Video: https://www.youtube.com/watch?v=rPyS6hrYkdo
 - Etapa 2, Prototipo en Go (cliente y servidor). Video demostrativo: https://www.youtube.com/watch?v=T8IZ7AxTqlw
-- *Siguiente:* integración con FastAPI (JWT), estadísticas y pruebas en la red de las dos sedes.
+- Etapa 3, Integración: servidor Go conectado al servicio FastAPI (registro, login, JWT ES256, roles, bloqueo), estadísticas para el Administrador y prueba de extremo a extremo (`app-go/scripts/e2e-auth.sh`).
+- *Pendiente:* pruebas en la red real de las dos sedes (OpenWrt) y el informe técnico final en PDF.
 
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
 | app-go/ | Aplicación cliente-servidor en Go (ver su README para ejecutarla) |
-| auth-service/ | Servicio de autenticación en FastAPI |
+| auth-services/ | Servicio de autenticación en FastAPI |
 | network/ | Plan y configuración de la red de las dos sedes |
 | research/ | Investigación |
 | docs/ | Informes y entregables |
@@ -67,8 +68,7 @@ markdown
 | Intercepción del tráfico | HTTPS con TLS 1.2 o superior y CA propia del proyecto | Implementado |
 | Acceso sin permiso a imágenes | Roles (Administrador, Empleado) y campañas asignadas | Implementado |
 | Archivo malicioso | Validación por contenido, solo JPG y PNG, máximo 10 MB | Implementado |
-| Fuerza bruta | Bloqueo tras 3 intentos fallidos | Pendiente (FastAPI) |
-| Robo de la base de contraseñas | Almacenamiento seguro de contraseñas | Pendiente (FastAPI) |
+| Fuerza bruta | Bloqueo de 15 min tras 3 intentos fallidos (por correo e IP), mensaje de error genérico | Implementado |
+| Robo de la base de contraseñas | Hash bcrypt con salt; ninguna contraseña en texto plano ni reversible | Implementado |
 
-La autenticación definitiva con JWT estará en auth-service/ (FastAPI) y se integra en las semanas 11 y 12.
-Los tokens de prueba del prototipo son ficticios y solo funcionan en la propia máquina.
+La autenticación la hace `auth-services/` (FastAPI) con tokens JWT ES256 de 30 minutos; el servidor Go consulta a FastAPI en cada petición, así que desactivar una cuenta o cambiar sus campañas vale de inmediato. Los tokens de prueba (`-auth-dev`) son ficticios y solo funcionan en la propia máquina.
