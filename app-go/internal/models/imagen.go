@@ -1,14 +1,22 @@
 package models
 
 import (
+	// encoding/json: convertir a JSON y desde JSON. Se usa json.Marshal y
+	// json.Unmarshal dentro de MarshalJSON / UnmarshalJSON.
 	"encoding/json"
+	// fmt: se usa fmt.Errorf (con %w) para errores con contexto.
 	"fmt"
+	// slices: funciones para listas. Se usa slices.Clone (copiar una lista) y
+	// slices.Contains (saber si un valor está en la lista).
 	"slices"
+	// strings: funciones para texto (TrimSpace, ToLower, EqualFold).
 	"strings"
+	// time: fechas y horas. Se usa time.Time para la fecha de subida.
 	"time"
 )
 
 // TamanoMaximo es el tamaño máximo de una imagen (RNF-SW-01): 10 MB.
+// "10 << 20" es 10 multiplicado por 2 veinte veces: 10 x 1.048.576 bytes.
 const TamanoMaximo int64 = 10 << 20
 
 // Formatos de imagen permitidos (RF-SW-02).
@@ -18,6 +26,8 @@ const (
 )
 
 // Confidencialidad es el nivel de acceso de una imagen.
+// Es un tipo propio basado en string, así el compilador no deja mezclarlo con
+// cualquier otro texto.
 type Confidencialidad string
 
 const (
@@ -28,6 +38,7 @@ const (
 
 // ParseConfidencialidad convierte un texto del usuario en un nivel válido.
 func ParseConfidencialidad(textoUsuario string) (Confidencialidad, error) {
+	// Quita espacios y pasa a minúscula: " Interna " vale como "interna".
 	nivel := Confidencialidad(strings.ToLower(strings.TrimSpace(textoUsuario)))
 	switch nivel {
 	case Publica, Interna, Confidencial:
@@ -36,7 +47,8 @@ func ParseConfidencialidad(textoUsuario string) (Confidencialidad, error) {
 	return "", fmt.Errorf("%w: confidencialidad %q no válida (use publica, interna o confidencial)", ErrDatosInvalidos, textoUsuario)
 }
 
-// MetaImagen son los metadatos que el usuario envía y puede modificar.
+// MetaImagen son los metadatos que el usuario envía y puede modificar:
+// nombre, campaña, etiquetas y nivel de confidencialidad.
 // Sus campos son exportados porque es un objeto de transferencia: viaja del
 // cliente al servidor y siempre se valida con Normalizar antes de usarse.
 type MetaImagen struct {
@@ -48,21 +60,30 @@ type MetaImagen struct {
 
 // Normalizar valida los metadatos y devuelve una copia limpia:
 // sin espacios sobrantes, etiquetas en minúscula y sin repetidas.
+//
+// "meta" es una COPIA (receptor por valor), así que el original del llamador
+// no se modifica: se devuelve una versión limpia o un error.
 func (meta MetaImagen) Normalizar() (MetaImagen, error) {
+	// 1. Quita espacios sobrantes.
 	meta.Nombre = strings.TrimSpace(meta.Nombre)
 	meta.Campana = strings.TrimSpace(meta.Campana)
+	// 2. Nombre y campaña son obligatorios.
 	if meta.Nombre == "" || meta.Campana == "" {
 		return MetaImagen{}, fmt.Errorf("%w: nombre y campaña son obligatorios", ErrDatosInvalidos)
 	}
+	// 3. El nivel debe ser publica, interna o confidencial.
 	nivel, err := ParseConfidencialidad(string(meta.Confidencialidad))
 	if err != nil {
 		return MetaImagen{}, err
 	}
 	meta.Confidencialidad = nivel
+	// 4. Limpia las etiquetas.
 	meta.Etiquetas = limpiarEtiquetas(meta.Etiquetas)
 	return meta, nil
 }
 
+// limpiarEtiquetas pasa cada etiqueta a minúscula y descarta las vacías y las
+// repetidas, conservando el orden en que llegaron.
 func limpiarEtiquetas(etiquetasRecibidas []string) []string {
 	etiquetasLimpias := make([]string, 0, len(etiquetasRecibidas))
 	for _, etiqueta := range etiquetasRecibidas {
@@ -93,6 +114,7 @@ type Imagen struct {
 // NuevaImagen crea una Imagen con estado válido o devuelve el error de dominio
 // que corresponda (formato, tamaño o datos inválidos).
 func NuevaImagen(id string, meta MetaImagen, autor, formato string, tamano int64, fecha time.Time) (Imagen, error) {
+	// Cada validación devuelve un error de dominio que luego se traduce a HTTP.
 	id = strings.TrimSpace(id)
 	autor = strings.TrimSpace(autor)
 	if id == "" || autor == "" {
@@ -108,10 +130,12 @@ func NuevaImagen(id string, meta MetaImagen, autor, formato string, tamano int64
 	if tamano > TamanoMaximo {
 		return Imagen{}, ErrTamanoExcedido
 	}
+	// Los metadatos también se validan aquí, por si no se hizo antes.
 	metaValidada, err := meta.Normalizar()
 	if err != nil {
 		return Imagen{}, err
 	}
+	// Recién ahora, con todo validado, se construye la imagen.
 	return Imagen{
 		id:      id,
 		meta:    metaValidada,
@@ -122,7 +146,8 @@ func NuevaImagen(id string, meta MetaImagen, autor, formato string, tamano int64
 	}, nil
 }
 
-// Métodos de acceso (solo lectura).
+// Métodos de acceso (solo lectura): permiten LEER los campos privados sin
+// permitir modificarlos.
 
 func (imagen Imagen) ID() string                         { return imagen.id }
 func (imagen Imagen) Nombre() string                     { return imagen.meta.Nombre }
@@ -156,17 +181,24 @@ func (imagen Imagen) NombreArchivo() string { return imagen.id + "." + imagen.fo
 // CambiarMeta reemplaza los metadatos editables (RF-SW-04). Usa receptor por
 // puntero porque modifica la imagen; si los datos nuevos no son válidos, la
 // imagen queda como estaba.
+//
+// El "*" en (imagen *Imagen) significa que se trabaja sobre la imagen REAL y
+// no sobre una copia; por eso el cambio sí queda guardado en el objeto.
 func (imagen *Imagen) CambiarMeta(nuevaMeta MetaImagen) error {
+	// Primero se valida: si falla, se sale sin tocar nada.
 	metaValidada, err := nuevaMeta.Normalizar()
 	if err != nil {
 		return err
 	}
+	// Solo si todo es válido se reemplaza.
 	imagen.meta = metaValidada
 	return nil
 }
 
 // imagenJSON es la forma de la Imagen en JSON (respuestas de la API y archivo
 // de metadatos). Existe solo para convertir: el resto del código usa Imagen.
+// Tiene campos públicos porque el paquete encoding/json solo puede leer y
+// escribir campos que empiezan con mayúscula.
 type imagenJSON struct {
 	ID               string           `json:"id"`
 	Nombre           string           `json:"nombre"`
@@ -180,6 +212,9 @@ type imagenJSON struct {
 }
 
 // MarshalJSON convierte la imagen a JSON a pesar de tener campos privados.
+//
+// Go llama a este método automáticamente cada vez que se convierte una Imagen
+// a JSON (por ejemplo, al responder la API o al guardar metadatos.json).
 func (imagen Imagen) MarshalJSON() ([]byte, error) {
 	return json.Marshal(imagenJSON{
 		ID:               imagen.id,
@@ -196,26 +231,33 @@ func (imagen Imagen) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON lee una imagen desde JSON pasando por NuevaImagen: un archivo
 // de metadatos alterado o una respuesta inválida nunca crean una Imagen inválida.
+//
+// Go llama a este método automáticamente al leer JSON hacia una Imagen.
 func (imagen *Imagen) UnmarshalJSON(datos []byte) error {
+	// 1. Lee el JSON en la estructura intermedia.
 	var leida imagenJSON
 	if err := json.Unmarshal(datos, &leida); err != nil {
 		return err
 	}
+	// 2. Arma los metadatos con lo leído.
 	meta := MetaImagen{
 		Nombre:           leida.Nombre,
 		Campana:          leida.Campana,
 		Etiquetas:        leida.Etiquetas,
 		Confidencialidad: leida.Confidencialidad,
 	}
+	// 3. Pasa por NuevaImagen para validar todo.
 	validada, err := NuevaImagen(leida.ID, meta, leida.Autor, leida.Formato, leida.Tamano, leida.Fecha)
 	if err != nil {
 		return fmt.Errorf("imagen %q inválida: %w", leida.ID, err)
 	}
+	// 4. Reemplaza el contenido de la imagen destino por la validada.
 	*imagen = validada
 	return nil
 }
 
 // Filtro restringe un listado. Los campos vacíos no filtran.
+// Se usa en el comando "listar" para buscar por campaña, etiqueta, nivel o fecha.
 type Filtro struct {
 	Campana          string
 	Etiqueta         string
@@ -225,6 +267,8 @@ type Filtro struct {
 
 // Coincide indica si la imagen cumple todos los criterios del filtro.
 func (filtro Filtro) Coincide(imagen Imagen) bool {
+	// Cada bloque descarta la imagen (false) si no cumple ese criterio.
+	// Un criterio vacío no se aplica.
 	if filtro.Campana != "" && !strings.EqualFold(strings.TrimSpace(filtro.Campana), imagen.Campana()) {
 		return false
 	}

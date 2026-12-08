@@ -5,9 +5,13 @@
 # Uso (desde app-go/):
 #   scripts/demo.sh                 # servidor sin TLS en 127.0.0.1:8443
 #   PI_CA=certs/ca.pem scripts/demo.sh   # servidor con HTTPS
+# Nota: aquí NO se usa "set -e" a propósito, porque la demo provoca errores
+# adrede (acceso denegado, archivo falso, etc.) y debe seguir ejecutándose.
 set -uo pipefail
 
+# ${VARIABLE:-valor} usa la variable si existe o, si no, el valor por defecto.
 DIRECCION="${PI_ADDR:-localhost:8443}"
+# Con PI_CA el cliente usa HTTPS con esa CA; sin ella, HTTP sin cifrar (-sin-tls).
 if [ -n "${PI_CA:-}" ]; then
   CONEXION=(-addr "$DIRECCION" -ca "$PI_CA")
 else
@@ -16,11 +20,14 @@ fi
 PRUEBAS="data/pruebas"
 DESCARGAS="data/descargas"
 
+# paso: imprime un título de color y el comando que se va a ejecutar.
 paso() { printf '\n\033[1;36m== %s ==\033[0m\n$ cliente %s\n' "$1" "${*:2}"; }
 # En Windows (Git Bash) el binario necesita la extensión .exe.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EJECUTABLE="bin/cliente.exe" ;; *) EJECUTABLE="bin/cliente" ;; esac
+# cliente: atajo para ejecutar el programa con las opciones de conexión.
 cliente() { "./$EJECUTABLE" "${CONEXION[@]}" "$@"; }
 
+# Compila el cliente antes de usarlo (si falla, termina).
 go build -o "$EJECUTABLE" ./cmd/client || exit 1
 mkdir -p "$DESCARGAS"
 
@@ -35,6 +42,7 @@ paso "2. Empleado sube una imagen confidencial (PNG)" "${EMPLEADO[*]} subir ..."
 SALIDA=$(cliente "${EMPLEADO[@]}" subir -archivo "$PRUEBAS/camiseta-prueba.png" \
   -campana "Camiseta 2026" -etiquetas camiseta,diseno -confidencialidad confidencial)
 echo "$SALIDA"
+# awk extrae el ID de la línea "ID: ..." para usarlo en los pasos siguientes.
 ID_CAMISETA=$(echo "$SALIDA" | awk '/ID:/ {print $2}')
 
 paso "3. Empleado sube una imagen pública (JPG)" "${EMPLEADO[*]} subir ..."
@@ -47,6 +55,7 @@ cliente "${EMPLEADO[@]}" listar -etiqueta diseno
 
 paso "5. Descargar" "${EMPLEADO[*]} descargar -id $ID_CAMISETA"
 cliente "${EMPLEADO[@]}" descargar -id "$ID_CAMISETA" -salida "$DESCARGAS/camiseta-descargada.png" -forzar
+# cmp compara byte a byte: confirma que lo descargado es idéntico a lo subido.
 cmp -s "$PRUEBAS/camiseta-prueba.png" "$DESCARGAS/camiseta-descargada.png" && echo "La imagen descargada es idéntica a la original."
 
 OTRO=(-token token-dev-empleado2 -sede sede-b)
