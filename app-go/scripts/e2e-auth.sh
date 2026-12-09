@@ -11,6 +11,23 @@ set -euo pipefail
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 AUTH_DIR="$RAIZ/../auth-services"
 TMP="$(mktemp -d)"
+# En Windows (Git Bash) los programas nativos como openssl, go y python no entienden
+# rutas estilo /tmp/...: se convierte a formato C:/Users/.../Temp/... que todos entienden.
+EXE=""
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*)
+    EXE=".exe"
+    command -v cygpath >/dev/null 2>&1 && TMP="$(cygpath -m "$TMP")" ;;
+esac
+# En Windows el intérprete puede llamarse python3, python o py (y "python" a veces es un
+# acceso directo de la Microsoft Store que no funciona): se usa el primero que sí corre.
+PY=""
+for candidato in python3 python py; do
+  if command -v "$candidato" >/dev/null 2>&1 && "$candidato" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+    PY="$candidato"; break
+  fi
+done
+[ -n "$PY" ] || { echo "No se encontró Python 3.10 o superior (probé python3, python y py)"; exit 1; }
 PUERTO_GO="${PUERTO_GO:-18443}"
 PUERTO_AUTH="${PUERTO_AUTH:-19443}"
 PIDS=()
@@ -32,15 +49,15 @@ rechazo() {
 
 echo "== Preparando certificados, binarios y servicios =="
 bash "$RAIZ/scripts/gen-certs.sh" "$TMP/certs" localhost 127.0.0.1 >/dev/null
-(cd "$RAIZ" && go build -o "$TMP/servidor" ./cmd/server && go build -o "$TMP/cliente" ./cmd/client)
+(cd "$RAIZ" && go build -o "$TMP/servidor$EXE" ./cmd/server && go build -o "$TMP/cliente$EXE" ./cmd/client)
 
 export AUTH_DATA_DIR="$TMP/auth-data"
 export AUTH_ADMIN_CONTRASENA="Admin-de-prueba-1"
 export AUTH_CONFIAR_X_CLIENTE_IP=1
-(cd "$AUTH_DIR" && python3 -m app.crear_admin --correo admin@agencia.ec --nombre "Admin Prueba" >/dev/null)
+(cd "$AUTH_DIR" && "$PY" -m app.crear_admin --correo admin@agencia.ec --nombre "Admin Prueba" >/dev/null)
 
 iniciar_auth() {
-  (cd "$AUTH_DIR" && exec python3 -m uvicorn app.main:crear_app --factory --host 127.0.0.1 --port "$PUERTO_AUTH" \
+  (cd "$AUTH_DIR" && exec "$PY" -m uvicorn app.main:crear_app --factory --host 127.0.0.1 --port "$PUERTO_AUTH" \
      --ssl-keyfile "$TMP/certs/servidor.key" --ssl-certfile "$TMP/certs/servidor.pem" --log-level warning) &
   AUTH_PID=$!; PIDS+=("$AUTH_PID")
   for _ in $(seq 1 50); do curl -s --cacert "$TMP/certs/ca.pem" "https://localhost:$PUERTO_AUTH/salud" >/dev/null 2>&1 && return 0; sleep 0.2; done
@@ -105,7 +122,7 @@ grep -q "sede-a" <<<"$SALIDA" && ok "estadísticas por sede" || mal "estadístic
 
 echo "== 7. Rendimiento: 10 MB en menos de 10 s y 10 clientes simultáneos =="
 # PNG válido de ~9,7 MB con píxeles aleatorios (no se comprime), generado al vuelo.
-python3 - "$TMP/grande.png" <<'PY'
+"$PY" - "$TMP/grande.png" <<'PY'
 import os, struct, sys, zlib
 ancho = alto = 1800
 crudo = b"".join(b"\x00" + os.urandom(ancho * 3) for _ in range(alto))
