@@ -56,35 +56,48 @@ export AUTH_ADMIN_CONTRASENA="Admin-de-prueba-1"
 export AUTH_CONFIAR_X_CLIENTE_IP=1
 (cd "$AUTH_DIR" && "$PY" -m app.crear_admin --correo admin@agencia.ec --nombre "Admin Prueba" >/dev/null)
 
+# salud <url>: éxito si el servicio responde por HTTPS confiando en la CA del proyecto.
+# Se usa Python en vez de curl porque el curl de Windows puede rechazar una CA propia.
+salud() {
+  "$PY" - "$1" "$TMP/certs/ca.pem" <<'PY' >/dev/null 2>&1
+import ssl, sys, urllib.request
+contexto = ssl.create_default_context(cafile=sys.argv[2])
+contexto.verify_flags &= ~ssl.VERIFY_X509_STRICT   # Python 3.13+ es más estricto con certificados propios
+urllib.request.urlopen(sys.argv[1], context=contexto, timeout=3).read()
+PY
+}
+
 iniciar_auth() {
   (cd "$AUTH_DIR" && exec "$PY" -m uvicorn app.main:crear_app --factory --host 127.0.0.1 --port "$PUERTO_AUTH" \
-     --ssl-keyfile "$TMP/certs/servidor.key" --ssl-certfile "$TMP/certs/servidor.pem" --log-level warning) &
+     --ssl-keyfile "$TMP/certs/servidor.key" --ssl-certfile "$TMP/certs/servidor.pem" --log-level warning) >"$TMP/auth.log" 2>&1 &
   AUTH_PID=$!; PIDS+=("$AUTH_PID")
-  for _ in $(seq 1 50); do curl -s --cacert "$TMP/certs/ca.pem" "https://localhost:$PUERTO_AUTH/salud" >/dev/null 2>&1 && return 0; sleep 0.2; done
-  echo "FastAPI no arrancó"; exit 1
+  for _ in $(seq 1 120); do salud "https://127.0.0.1:$PUERTO_AUTH/salud" && return 0; sleep 0.5; done
+  echo "FastAPI no arrancó. Registro del servicio:"; cat "$TMP/auth.log"; exit 1
 }
 iniciar_auth
 
 "$TMP/servidor" -addr "127.0.0.1:$PUERTO_GO" -data "$TMP/datos" -cert "$TMP/certs/servidor.pem" -key "$TMP/certs/servidor.key" \
-  -auth-url "https://localhost:$PUERTO_AUTH" -auth-ca "$TMP/certs/ca.pem" >"$TMP/servidor.log" 2>&1 &
+  -auth-url "https://127.0.0.1:$PUERTO_AUTH" -auth-ca "$TMP/certs/ca.pem" >"$TMP/servidor.log" 2>&1 &
 PIDS+=($!)
-for _ in $(seq 1 50); do curl -s --cacert "$TMP/certs/ca.pem" "https://localhost:$PUERTO_GO/salud" >/dev/null 2>&1 && break; sleep 0.2; done
+SERVIDOR_OK=0
+for _ in $(seq 1 60); do salud "https://127.0.0.1:$PUERTO_GO/salud" && { SERVIDOR_OK=1; break; }; sleep 0.5; done
+[ "$SERVIDOR_OK" -eq 1 ] || { echo "El servidor Go no arrancó. Registro:"; cat "$TMP/servidor.log"; exit 1; }
 
-C() { "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" -sede sede-a "$@"; }
+C() { "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" -sede sede-a "$@"; }
 token_de() { PI_CONTRASENA="$2" C login -correo "$1" 2>/dev/null | sed -n "s/.*PI_TOKEN=//p" || true; }
 
 # Imagen PNG mínima válida (1x1) para las subidas.
 printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' | base64 -d > "$TMP/pixel.png"
 
 echo "== 1. Sin credenciales no se entra =="
-rechazo "listar sin token es rechazado" "token" env -u PI_TOKEN "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" listar
+rechazo "listar sin token es rechazado" "token" env -u PI_TOKEN "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" listar
 rechazo "token inventado es rechazado (401)" "401" C -token "inventado" listar
 
 echo "== 2. Registro y activación =="
 PI_CONTRASENA="Clave-de-ana-1" espero "registro de Ana" C registro -nombre "Ana" -correo ana@agencia.ec
-rechazo "registro duplicado (409)" "409" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" registro -nombre "Ana" -correo ana@agencia.ec
-rechazo "contraseña corta rechazada" "8 caracteres" env PI_CONTRASENA="corta" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" registro -nombre "X Y" -correo x@agencia.ec
-rechazo "cuenta pendiente no inicia sesión" "401" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
+rechazo "registro duplicado (409)" "409" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" registro -nombre "Ana" -correo ana@agencia.ec
+rechazo "contraseña corta rechazada" "8 caracteres" env PI_CONTRASENA="corta" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" registro -nombre "X Y" -correo x@agencia.ec
+rechazo "cuenta pendiente no inicia sesión" "401" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
 
 TOKEN_ADMIN="$(token_de admin@agencia.ec "$AUTH_ADMIN_CONTRASENA")"
 [ -n "$TOKEN_ADMIN" ] && ok "login del Administrador entrega token" || mal "login del Administrador"
@@ -94,7 +107,7 @@ espero "Administrador activa a Ana y le asigna campaña" C -token "$TOKEN_ADMIN"
 echo "== 3. Sesión, recursos protegidos y roles =="
 TOKEN_ANA="$(token_de ana@agencia.ec "Clave-de-ana-1")"
 [ -n "$TOKEN_ANA" ] && ok "login de Ana entrega token" || mal "login de Ana"
-rechazo "login con contraseña incorrecta (401)" "401" env PI_CONTRASENA="otra-clave-mala" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
+rechazo "login con contraseña incorrecta (401)" "401" env PI_CONTRASENA="otra-clave-mala" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
 espero "Ana sube una imagen a su campaña" C -token "$TOKEN_ANA" subir -archivo "$TMP/pixel.png" -nombre foto1 -campana "Camiseta 2026" -confidencialidad confidencial
 rechazo "Ana NO puede subir a una campaña ajena (403)" "403" C -token "$TOKEN_ANA" subir -archivo "$TMP/pixel.png" -nombre foto2 -campana "Redes" -confidencialidad interna
 rechazo "Empleado no ve la lista de usuarios (403)" "403" C -token "$TOKEN_ANA" usuarios
@@ -110,7 +123,7 @@ rechazo "el MISMO token de Ana deja de servir (401)" "401" C -token "$TOKEN_ANA"
 echo "== 5. Bloqueo tras 3 intentos fallidos =="
 C -token "$TOKEN_ADMIN" gestionar -id "$ID_ANA" -estado activa >/dev/null
 for _ in 1 2 3; do PI_CONTRASENA="mala-mala-mala" C login -correo ana@agencia.ec >/dev/null 2>&1 || true; done
-rechazo "con la clave correcta sigue bloqueada" "401" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
+rechazo "con la clave correcta sigue bloqueada" "401" env PI_CONTRASENA="Clave-de-ana-1" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
 espero "Administrador desbloquea a Ana" C -token "$TOKEN_ADMIN" desbloquear -id "$ID_ANA"
 PI_CONTRASENA="Clave-de-ana-1" espero "Ana vuelve a iniciar sesión" C login -correo ana@agencia.ec
 
@@ -154,8 +167,8 @@ for i in $(seq 1 10); do t=$(cat "$TMP/t$i.txt"); [ "$t" -lt 0 ] && ERR=$((ERR+1
 echo "== 8. FastAPI no disponible =="
 kill "$AUTH_PID"; wait "$AUTH_PID" 2>/dev/null || true
 rechazo "con FastAPI caído se responde 503 controlado" "503" C -token "$TOKEN_ADMIN" listar
-rechazo "login con FastAPI caído también da 503" "503" env PI_CONTRASENA="x-x-x-x-x-x" "$TMP/cliente" -addr "localhost:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
-espero "el servidor Go sigue vivo (/salud)" curl -sf --cacert "$TMP/certs/ca.pem" "https://localhost:$PUERTO_GO/salud"
+rechazo "login con FastAPI caído también da 503" "503" env PI_CONTRASENA="x-x-x-x-x-x" "$TMP/cliente" -addr "127.0.0.1:$PUERTO_GO" -ca "$TMP/certs/ca.pem" login -correo ana@agencia.ec
+espero "el servidor Go sigue vivo (/salud)" salud "https://127.0.0.1:$PUERTO_GO/salud"
 iniciar_auth
 espero "al volver FastAPI, el mismo token funciona de nuevo" C -token "$TOKEN_ADMIN" listar
 
