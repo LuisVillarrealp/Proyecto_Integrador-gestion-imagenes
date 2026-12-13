@@ -82,6 +82,12 @@ func EscribirError(respuesta http.ResponseWriter, err error) {
 		log.Printf("error interno: %v", err)
 		mensaje = "error interno del servidor"
 	}
+	// Lo mismo cuando FastAPI no responde: el error de red trae su IP y puerto
+	// internos (VLAN 20), que no deben llegar al navegador de nadie.
+	if codigoEstado == http.StatusServiceUnavailable {
+		log.Printf("servicio de autenticación no disponible: %v", err)
+		mensaje = models.ErrServicioNoDisponible.Error()
+	}
 	EscribirJSON(respuesta, codigoEstado, respuestaError{Error: mensaje})
 }
 

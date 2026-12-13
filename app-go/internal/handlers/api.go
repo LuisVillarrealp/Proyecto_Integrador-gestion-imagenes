@@ -77,6 +77,7 @@ func (api *API) Rutas(enrutador *http.ServeMux) {
 	enrutador.HandleFunc("PATCH /imagenes/{id}", api.autenticado("actualizar", api.actualizar))
 	enrutador.HandleFunc("DELETE /imagenes/{id}", api.autenticado("eliminar", api.eliminar))
 	enrutador.HandleFunc("GET /estadisticas", api.autenticado("estadisticas", api.estadisticas))
+	enrutador.HandleFunc("GET /yo", api.autenticado("yo", api.yo))
 	api.rutasAuth(enrutador)
 }
 

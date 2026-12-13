@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prueba de extremo a extremo: cliente Go -> servidor Go -> servicio FastAPI real,
 # todo por HTTPS y con una CA temporal. Cubre registro, login, rechazos, roles,
-# bloqueo, caída de FastAPI y estadísticas.
+# bloqueo, caída de FastAPI, estadísticas y la interfaz web (cabeceras y rutas).
 #
 # Requisitos: go, python3 con las dependencias de auth-services/requirements.txt, openssl.
 # Uso (desde app-go/):  ./scripts/e2e-auth.sh
@@ -172,7 +172,35 @@ espero "el servidor Go sigue vivo (/salud)" salud "https://127.0.0.1:$PUERTO_GO/
 iniciar_auth
 espero "al volver FastAPI, el mismo token funciona de nuevo" C -token "$TOKEN_ADMIN" listar
 
-echo "== 9. Secretos =="
+echo "== 9. Interfaz web =="
+# web <ruta> [token]: pide una dirección por HTTPS (confiando en la CA del proyecto) e
+# imprime "código|Content-Type|CSP|primeros caracteres del cuerpo".
+web() {
+  "$PY" - "https://127.0.0.1:$PUERTO_GO$1" "$TMP/certs/ca.pem" "${2:-}" <<'PY'
+import ssl, sys, urllib.error, urllib.request
+contexto = ssl.create_default_context(cafile=sys.argv[2])
+contexto.verify_flags &= ~ssl.VERIFY_X509_STRICT   # Python 3.13+ es más estricto con certificados propios
+peticion = urllib.request.Request(sys.argv[1])
+if sys.argv[3]:
+    peticion.add_header("Authorization", "Bearer " + sys.argv[3])
+try:
+    respuesta = urllib.request.urlopen(peticion, context=contexto, timeout=5)
+except urllib.error.HTTPError as error:
+    respuesta = error
+cuerpo = respuesta.read(60).decode("utf-8", "replace").replace("\n", " ")
+print(respuesta.code, respuesta.headers.get("Content-Type", ""), respuesta.headers.get("Content-Security-Policy", ""), cuerpo, sep="|")
+PY
+}
+[[ "$(web /)" == 200\|text/html*"script-src 'self'"* ]] && ok "la página principal se sirve con su política de seguridad (CSP)" || mal "página principal: $(web /)"
+[[ "$(web /web/js/app.js)" == 200\|text/javascript* ]] && ok "el JavaScript se sirve con el tipo correcto" || mal "app.js: $(web /web/js/app.js)"
+[[ "$(web /web/config.json)" == *'{"login_real":true}'* ]] && ok "la interfaz detecta el login real (FastAPI)" || mal "config.json: $(web /web/config.json)"
+RECORRIDO="$(web /web/js/..%2f..%2f..%2fgo.mod)"
+[[ -n "$RECORRIDO" && "$RECORRIDO" != 200\|* ]] && ok "no se puede salir de la carpeta de la interfaz" || mal "recorrido de rutas: $RECORRIDO"
+[[ "$(web /imagenes)" == 401\|* ]] && ok "la API sigue exigiendo token aunque la interfaz sea pública" || mal "/imagenes sin token: $(web /imagenes)"
+[[ "$(web /yo "$TOKEN_ADMIN")" == 200\|*Administrador* ]] && ok "/yo devuelve el usuario dueño del token" || mal "/yo con token: $(web /yo "$TOKEN_ADMIN")"
+[[ "$(web /yo)" == 401\|* ]] && ok "/yo sin token es rechazado" || mal "/yo sin token: $(web /yo)"
+
+echo "== 10. Secretos =="
 ! grep -rq "Clave-de-ana-1\|$AUTH_ADMIN_CONTRASENA\|$TOKEN_ADMIN" "$TMP/datos" "$TMP/servidor.log" && ok "ni contraseñas ni tokens en el registro del servidor Go" || mal "secretos en los registros de Go"
 
 echo

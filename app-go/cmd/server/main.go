@@ -32,6 +32,8 @@ import (
 	"os/signal"
 	// path/filepath: armar rutas de archivos (filepath.Join).
 	"path/filepath"
+	// strings: funciones para texto (aquí, HasPrefix para armar la dirección del navegador).
+	"strings"
 	// syscall: señales del sistema operativo. Se usa syscall.SIGTERM (la
 	// orden "terminar" que envía el sistema).
 	"syscall"
@@ -48,6 +50,8 @@ import (
 	"github.com/LuisVillarrealp/Proyecto_Integrador-gestion-imagenes/app-go/internal/services"
 	// storage: paquete propio. Guarda archivos, metadatos y la bitácora.
 	"github.com/LuisVillarrealp/Proyecto_Integrador-gestion-imagenes/app-go/internal/storage"
+	// web: la interfaz para el navegador (HTML, CSS y JavaScript metidos en el programa).
+	"github.com/LuisVillarrealp/Proyecto_Integrador-gestion-imagenes/app-go/internal/web"
 )
 
 // main es lo primero que Go ejecuta. Solo llama a iniciar y, si devuelve un
@@ -76,6 +80,7 @@ func iniciar() error {
 	authDev := flag.Bool("auth-dev", false, "SOLO DESARROLLO: tokens de prueba; únicamente en loopback")
 	urlAuth := flag.String("auth-url", os.Getenv("PI_AUTH_URL"), "URL HTTPS del servicio de autenticación FastAPI, ej. https://10.10.0.51:9443 [PI_AUTH_URL]")
 	caAuth := flag.String("auth-ca", os.Getenv("PI_AUTH_CA"), "certificado de la CA que firmó el certificado de FastAPI (PEM) [PI_AUTH_CA]")
+	sinWeb := flag.Bool("sin-web", false, "no sirve la interfaz web: solo la API (para usar únicamente el cliente de consola)")
 	usuarios := flag.String("usuarios", "data/usuarios_dev.json", "tokens de prueba (con -auth-dev)")
 	flag.Parse()
 
@@ -145,6 +150,11 @@ func iniciar() error {
 	enrutador.Handle("GET /salud", handlers.Salud())
 	// Las rutas de /imagenes sí exigen token.
 	api.Rutas(enrutador)
+	// La interfaz web usa estas mismas rutas desde el navegador. No guarda ningún
+	// dato: solo entrega la "cáscara"; los permisos los sigue decidiendo la API.
+	if !*sinWeb {
+		web.Registrar(enrutador, web.Opciones{LoginReal: servicioAuth != nil})
+	}
 
 	// ---- 5. Configurar los servidores ----
 	// nuevoServidor crea un http.Server con tiempos máximos para que una
@@ -177,6 +187,18 @@ func iniciar() error {
 	// o el sistema pide terminar (SIGTERM).
 	senalDeCierre, detenerEscucha := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer detenerEscucha()
+
+	if !*sinWeb {
+		esquema, anfitrion := "https", *direccion
+		if *sinTLS {
+			esquema = "http"
+		}
+		// ":8443" significa "todas las interfaces": para el navegador se abre en localhost.
+		if strings.HasPrefix(anfitrion, ":") {
+			anfitrion = "localhost" + anfitrion
+		}
+		log.Printf("interfaz web: abre %s://%s/ en el navegador", esquema, anfitrion)
+	}
 
 	// Un canal (chan) sirve para que las goroutines avisen su resultado.
 	erroresDeServidores := make(chan error, len(servidores))

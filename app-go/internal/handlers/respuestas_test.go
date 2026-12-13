@@ -49,3 +49,22 @@ func TestSalud(t *testing.T) {
 		t.Errorf("respuesta inesperada: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Cuando FastAPI no responde, el error de red trae su IP y puerto internos.
+// Eso va al log del servidor, nunca al cliente.
+func TestEscribirErrorNoFiltraLaDireccionInternaEnUn503(t *testing.T) {
+	errorDeRed := fmt.Errorf("%w: dial tcp 10.10.0.51:9443: connect: connection refused", models.ErrServicioNoDisponible)
+	grabadora := httptest.NewRecorder()
+	EscribirError(grabadora, errorDeRed)
+
+	if grabadora.Code != http.StatusServiceUnavailable {
+		t.Fatalf("código %d, se esperaba 503", grabadora.Code)
+	}
+	cuerpo := grabadora.Body.String()
+	if strings.Contains(cuerpo, "10.10.0.51") || strings.Contains(cuerpo, "9443") || strings.Contains(cuerpo, "dial") {
+		t.Errorf("el cuerpo revela datos internos: %s", cuerpo)
+	}
+	if !strings.Contains(cuerpo, models.ErrServicioNoDisponible.Error()) {
+		t.Errorf("el cuerpo debe traer el mensaje general: %s", cuerpo)
+	}
+}

@@ -31,7 +31,7 @@ Aplicación en **Go** (cliente y servidor) integrada con autenticación en
 
 - *Etapa 1, Planeación del software:* entregada. Video: https://www.youtube.com/watch?v=rPyS6hrYkdo
 - Etapa 2, Prototipo en Go (cliente y servidor). Video demostrativo: https://www.youtube.com/watch?v=T8IZ7AxTqlw
-- Etapa 3, Integración: servidor Go conectado al servicio FastAPI (registro, login, JWT ES256, roles, bloqueo), estadísticas para el Administrador y prueba de extremo a extremo (`app-go/scripts/e2e-auth.sh`).
+- Etapa 3, Integración: servidor Go conectado al servicio FastAPI (registro, login, JWT ES256, roles, bloqueo), estadísticas para el Administrador y prueba de extremo a extremo (`app-go/scripts/e2e-auth.sh`) e interfaz web servida por el propio servidor Go (login, galería, subida con arrastrar y soltar, usuarios y estadísticas).
 - *Pendiente:* pruebas en la red real de las dos sedes (OpenWrt) y el informe técnico final en PDF.
 
 ## Estructura del repositorio

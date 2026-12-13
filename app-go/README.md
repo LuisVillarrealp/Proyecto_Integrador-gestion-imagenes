@@ -121,6 +121,10 @@ bin/cliente -sin-tls -token token-dev-empleado -sede sede-a subir \
 bin/cliente -sin-tls -token token-dev-empleado listar
 ```
 
+Con el servidor encendido también puedes abrir **http://127.0.0.1:8443/** en el
+navegador (interfaz web, ver abajo) y entrar con el token `token-dev-admin` o
+`token-dev-empleado`.
+
 O la demostración completa (operaciones principales y errores) en un solo paso:
 
 ```bash
@@ -176,6 +180,39 @@ bin/cliente [opciones globales] <comando> [opciones del comando]
 | `eliminar` | `bin/cliente eliminar -id <ID>` (pide confirmación; `-si` la omite) |
 | `ayuda` | `bin/cliente ayuda` o `bin/cliente <comando> -h` |
 
+## Interfaz web
+
+El servidor también entrega una interfaz para el navegador, sin instalar nada
+más: basta abrir la dirección del servidor (por ejemplo
+`https://10.10.0.50:8443/`). Está hecha con HTML, CSS y JavaScript puros, metidos
+dentro del ejecutable con `go:embed`, así que no usa CDN ni librerías externas y
+funciona en la red cerrada de las sedes.
+
+| Pantalla | Quién | Qué hace |
+|---|---|---|
+| Entrar / Crear cuenta | todos | Inicio de sesión con correo y contraseña; el registro deja la cuenta pendiente hasta que un Administrador la active (CU-04, CU-05) |
+| Imágenes | todos | Lista con filtros (campaña, nivel, etiqueta, fecha, texto), vista previa, descargar, editar y clasificar, eliminar con confirmación (CU-02, 03, 07, 08) |
+| Subir imagen | todos | Arrastrar y soltar, barra de avance y tiempo de subida (CU-01) |
+| Usuarios | Administrador | Aprobar o desactivar cuentas, cambiar roles, asignar campañas, desbloquear (CU-06) |
+| Estadísticas | Administrador | Operaciones, resultados, sede, campaña, persona y tiempos con P95 (CU-09) |
+
+La interfaz no tiene lógica propia de seguridad: usa las mismas rutas de la API
+y el mismo token en la cabecera `Authorization` que el cliente de consola, así
+que los permisos los sigue decidiendo el servidor. Lo que añade:
+
+- **Política CSP estricta**: solo se ejecuta JavaScript y CSS de este mismo servidor (`script-src 'self'`, sin `unsafe-inline`), y el navegador solo puede hablar con él (`connect-src 'self'`). Un `<script>` guardado como nombre de imagen se muestra como texto y no se ejecuta.
+- **Token fuera de la URL y de las cookies**: se guarda en `sessionStorage` (se borra al cerrar la pestaña). Las imágenes se piden con el token en la cabecera y se muestran desde memoria (`blob:`), nunca con el token en una dirección.
+- **Sin `innerHTML`** ni construcciones similares (una prueba automática lo vigila), y sin recursos externos (otra prueba lo vigila).
+- **Sesión que termina sola**: la pantalla muestra el tiempo restante del token y vuelve a la entrada al vencer, o de inmediato si el administrador desactiva la cuenta (Go consulta a FastAPI en cada petición).
+- **Selector de sede** (Sede A o B): se envía en `X-Sede` y alimenta las estadísticas por sede.
+- La ruta auxiliar `GET /yo` (con token) dice quién es el dueño del token para saber qué menú mostrar; es solo informativa, cada ruta vuelve a comprobar el rol.
+
+Ver una vista previa cuenta como una descarga en el registro de actividad,
+porque el navegador sí pide el archivo completo.
+
+Las fuentes (Barlow Condensed e IBM Plex Sans, licencia OFL) viajan dentro del
+programa; sus licencias están en `internal/web/static/fuentes/LICENCIAS.txt`.
+
 ## Dirección IP, puerto y parámetros configurables
 
 **Servidor (`bin/servidor`)**
@@ -190,6 +227,7 @@ bin/cliente [opciones globales] <comando> [opciones del comando]
 | `-auth-dev` | apagado | Usa los tokens de prueba de `-usuarios` (solo en loopback) |
 | `-usuarios` | `data/usuarios_dev.json` | Archivo de usuarios de prueba |
 | `-sin-tls` | apagado | HTTP sin cifrar, solo en loopback (desarrollo) |
+| `-sin-web` | apagado | No sirve la interfaz web: queda solo la API (para usar únicamente el cliente de consola) |
 
 El servidor **se niega a iniciar** con una configuración insegura: sin
 certificado, sin TLS fuera de loopback o con tokens de prueba expuestos a la red.
@@ -328,6 +366,7 @@ app-go/
 │   ├── storage/       archivos en disco, metadatos en JSON y registro de actividad (por separado)
 │   ├── auth/          interfaz Autenticador e implementación de prueba
 │   ├── cliente/       llamadas HTTP del cliente al servidor (sin imprimir nada)
+│   ├── web/           interfaz web (HTML, CSS y JS embebidos con go:embed) y su política de seguridad
 │   └── red/           utilidades de direcciones de red
 ├── data/
 │   ├── usuarios_dev.json   usuarios de prueba ficticios
@@ -363,7 +402,10 @@ go test -race ./...    # además detecta problemas de concurrencia (Linux/macOS)
 ```
 
 Cubren validaciones, permisos por campaña, encapsulamiento, almacenamiento,
-la capa HTTP, TLS y el flujo completo del cliente contra un servidor real.
+la capa HTTP, TLS y el flujo completo del cliente contra un servidor real. Las
+pruebas de `internal/web` comprueban la política CSP, los tipos de contenido,
+que no haya recursos externos ni construcciones inseguras en el JavaScript, y
+que no se pueda salir de la carpeta de la interfaz.
 
 ## Limitaciones conocidas
 
@@ -377,7 +419,10 @@ la capa HTTP, TLS y el flujo completo del cliente contra un servidor real.
 - Cada subida se carga en memoria antes de validarse (máximo 10 MB por petición).
 - La validación de formato revisa la firma y la cabecera de la imagen, no
   decodifica todos los píxeles.
-- El cliente es de consola; el tipo de interfaz final se define en la Fase 3.
+- Hay dos clientes: el de consola y la interfaz web del servidor. La web no tiene
+  miniaturas a propósito: cada vista previa descarga el archivo completo y queda en el registro.
+- El token de la interfaz web vive en `sessionStorage`; la política CSP estricta reduce el riesgo de robo por XSS, pero
+  no lo elimina. Por eso el token dura solo 30 minutos.
 
 ## Autores y contribuciones
 
@@ -392,7 +437,7 @@ Las contribuciones se pueden verificar en el historial de commits del repositori
 ## Créditos, licencia y uso de IA
 
 - **Licencia:** GPL-3.0, ver `LICENSE` en la raíz del repositorio.
-- **Librerías:** solo la librería estándar de Go (BSD-3-Clause). Los
+- **Librerías:** solo la librería estándar de Go (BSD-3-Clause). La interfaz web no usa frameworks; incluye las fuentes Barlow Condensed e IBM Plex Sans (SIL OFL 1.1). Los
   certificados se generan con OpenSSL. El servicio FastAPI usa FastAPI, uvicorn, PyJWT y bcrypt (ver `auth-services/requirements.txt`).
 - **Imágenes de prueba:** generadas para este proyecto; son ficticias y no contienen material de la FEF.
 - **Declaración de uso de inteligencia artificial:** se utilizó Claude
