@@ -91,3 +91,21 @@ La prueba de extremo a extremo con el servidor y el cliente Go reales está en
 - Sin cierre de sesión (`logout`) ni lista de tokens revocados: la vida corta (30 min) y la verificación en cada petición (cuenta desactivada = token inútil) cubren el caso.
 - Sin recuperación de contraseña por correo.
 - `email-validator` rechaza dominios reservados como `.test`; use dominios reales o `.ec` en las pruebas.
+
+
+## Créditos, licencias y uso de IA
+
+Librerías de terceros que usa este servicio (las versiones mínimas están en `requirements.txt`):
+
+| Librería | Para qué se usa | Licencia |
+|---|---|---|
+| FastAPI | Rutas y validación de datos | MIT |
+| uvicorn | Servidor, con HTTPS | BSD-3-Clause |
+| PyJWT (con `cryptography`) | Crear y verificar tokens JWT ES256 | MIT (`cryptography`: Apache-2.0 o BSD-3-Clause) |
+| bcrypt | Hash de contraseñas con salt | Apache-2.0 |
+| email-validator | Validar el formato del correo | Unlicense |
+| pytest, httpx | Solo para las pruebas | MIT, BSD-3-Clause |
+
+Licencia del proyecto: GPL-3.0 (ver `LICENSE` en la raíz del repositorio).
+
+**Declaración de uso de inteligencia artificial:** se utilizó Claude (Anthropic) como asistente para proponer el diseño, generar y corregir el código de este servicio, escribir sus pruebas y redactar esta documentación. El equipo revisó, ejecutó y probó el código entregado y es capaz de explicarlo.
