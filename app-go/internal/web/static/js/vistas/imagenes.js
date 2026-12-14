@@ -206,6 +206,7 @@ export function mostrarImagenes(contenedor, { yo }) {
     for (const [id, boton] of botonesDeTira) boton.setAttribute("aria-current", String(id === seleccionId));
     pintarEscenario(imagen);
     pintarFicha(imagen);
+    pedirAccesos(imagen);
   }
 
   // ---------- escenario: la imagen elegida, en grande ----------
