@@ -187,7 +187,7 @@ try:
     respuesta = urllib.request.urlopen(peticion, context=contexto, timeout=5)
 except urllib.error.HTTPError as error:
     respuesta = error
-cuerpo = respuesta.read(60).decode("utf-8", "replace").replace("\n", " ")
+cuerpo = respuesta.read(60).decode("utf-8", "replace").replace("\n", " ").replace("\x00", "")
 print(respuesta.code, respuesta.headers.get("Content-Type", ""), respuesta.headers.get("Content-Security-Policy", ""), cuerpo, sep="|")
 PY
 }
@@ -199,6 +199,9 @@ RECORRIDO="$(web /web/js/..%2f..%2f..%2fgo.mod)"
 [[ "$(web /imagenes)" == 401\|* ]] && ok "la API sigue exigiendo token aunque la interfaz sea pública" || mal "/imagenes sin token: $(web /imagenes)"
 [[ "$(web /yo "$TOKEN_ADMIN")" == 200\|*Administrador* ]] && ok "/yo devuelve el usuario dueño del token" || mal "/yo con token: $(web /yo "$TOKEN_ADMIN")"
 [[ "$(web /yo)" == 401\|* ]] && ok "/yo sin token es rechazado" || mal "/yo sin token: $(web /yo)"
+ID_MINIATURA="$(C -token "$TOKEN_ADMIN" listar | awk 'NR==2{print $1}')"
+[[ "$(web "/imagenes/$ID_MINIATURA/miniatura" "$TOKEN_ADMIN")" == 200\|image/jpeg\|* ]] && ok "la miniatura de la galería se entrega como JPEG" || mal "miniatura: $(web "/imagenes/$ID_MINIATURA/miniatura" "$TOKEN_ADMIN")"
+[[ "$(web "/imagenes/$ID_MINIATURA/miniatura")" == 401\|* ]] && ok "la miniatura exige token" || mal "miniatura sin token: $(web "/imagenes/$ID_MINIATURA/miniatura")"
 
 echo "== 10. Secretos =="
 ! grep -rq "Clave-de-ana-1\|$AUTH_ADMIN_CONTRASENA\|$TOKEN_ADMIN" "$TMP/datos" "$TMP/servidor.log" && ok "ni contraseñas ni tokens en el registro del servidor Go" || mal "secretos en los registros de Go"

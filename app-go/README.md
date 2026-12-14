@@ -32,6 +32,8 @@ prototipo usa tokens de prueba ficticios (ver [Autenticación](#autenticación))
 | Consultar y buscar con filtros (campaña, etiqueta, nivel, fecha) | `listar` | `GET /imagenes` | RF-SW-03 |
 | Clasificar y actualizar metadatos | `actualizar` | `PATCH /imagenes/{id}` | RF-SW-04 |
 | Descargar (archivo idéntico al subido) | `descargar` | `GET /imagenes/{id}` | RF-SW-05 |
+| Miniatura liviana para la galería web (JPEG de hasta 480 px) | solo la interfaz web | `GET /imagenes/{id}/miniatura` | RF-SW-03 |
+| Ver quién vio, descargó o editó una imagen (solo Administrador o quien la subió) | solo la interfaz web | `GET /imagenes/{id}/accesos` | RF-SW-09, RF-SEC |
 | Eliminar (con confirmación) | `eliminar` | `DELETE /imagenes/{id}` | RF-SW-06 |
 | Ver solo imágenes de campañas asignadas | todos | todas | RF-SW-07, RF-SEC-03 (Fase 2) |
 | Registro de actividad con tiempos en ms | automático | todas | RF-SW-09 |
@@ -191,10 +193,30 @@ funciona en la red cerrada de las sedes.
 | Pantalla | Quién | Qué hace |
 |---|---|---|
 | Entrar / Crear cuenta | todos | Inicio de sesión con correo y contraseña; el registro deja la cuenta pendiente hasta que un Administrador la active (CU-04, CU-05) |
-| Imágenes | todos | Lista con filtros (campaña, nivel, etiqueta, fecha, texto), vista previa, descargar, editar y clasificar, eliminar con confirmación (CU-02, 03, 07, 08) |
+| Galería | todos | Una imagen grande con marca de agua (tu nombre, sede y hora), tira de miniaturas, ficha y "Quién la vio" al lado, filtros por campaña, nivel, etiqueta, fecha y texto, y un visor con flechas para ampliar, descargar, editar y eliminar (CU-02, 03, 07, 08) |
 | Subir imagen | todos | Arrastrar y soltar, barra de avance y tiempo de subida (CU-01) |
-| Usuarios | Administrador | Aprobar o desactivar cuentas, cambiar roles, asignar campañas, desbloquear (CU-06) |
+| Usuarios | Administrador | Aprobar o desactivar cuentas, cambiar roles, asignar campañas y desbloquear (CU-06) |
 | Estadísticas | Administrador | Operaciones, resultados, sede, campaña, persona y tiempos con P95 (CU-09) |
+
+El estilo es el de una bóveda clara: barra azul marino arriba con las secciones, la
+sede y la persona, la franja de la bandera en el borde izquierdo, titulares
+condensados, datos en sans y el nivel de confidencialidad como una etiqueta de
+color con texto. El nombre de la empresa (Luxonare) aparece pequeño y apagado en
+la esquina inferior.
+
+**Quién la vio.** Al elegir una imagen, el Administrador y quien la subió ven quién
+la subió, la vio, la descargó o la editó, con sede y hora (lo más reciente por
+persona y acción). Sale del registro de actividad; el resto de personas recibe 403
+y la interfaz solo les muestra una nota. La marca de agua de la galería es
+solo visual (disuade la foto de pantalla); no se incrusta en el archivo descargado.
+
+**Miniaturas.** Para que la galería no baje cada archivo completo (hasta 10 MB), el
+servidor genera una miniatura JPEG (lado mayor de 480 px) solo con la librería
+estándar, la guarda en memoria (hasta 256) y la entrega con las mismas reglas de
+visibilidad que la descarga. Rechaza imágenes de más de 36 millones de píxeles y
+decodifica como máximo dos a la vez. Ver una miniatura se registra como
+`miniatura`, no como `descargar`, así que mirar la galería no infla las
+descargas; sigue quedando en la bitácora porque muestra el contenido.
 
 La interfaz no tiene lógica propia de seguridad: usa las mismas rutas de la API
 y el mismo token en la cabecera `Authorization` que el cliente de consola, así
@@ -207,8 +229,8 @@ que los permisos los sigue decidiendo el servidor. Lo que añade:
 - **Selector de sede** (Sede A o B): se envía en `X-Sede` y alimenta las estadísticas por sede.
 - La ruta auxiliar `GET /yo` (con token) dice quién es el dueño del token para saber qué menú mostrar; es solo informativa, cada ruta vuelve a comprobar el rol.
 
-Ver una vista previa cuenta como una descarga en el registro de actividad,
-porque el navegador sí pide el archivo completo.
+Abrir una imagen en el visor cuenta como una descarga en el registro de actividad,
+porque el navegador pide el archivo completo.
 
 Las fuentes (Barlow Condensed e IBM Plex Sans, licencia OFL) viajan dentro del
 programa; sus licencias están en `internal/web/static/fuentes/LICENCIAS.txt`.
@@ -419,8 +441,8 @@ que no se pueda salir de la carpeta de la interfaz.
 - Cada subida se carga en memoria antes de validarse (máximo 10 MB por petición).
 - La validación de formato revisa la firma y la cabecera de la imagen, no
   decodifica todos los píxeles.
-- Hay dos clientes: el de consola y la interfaz web del servidor. La web no tiene
-  miniaturas a propósito: cada vista previa descarga el archivo completo y queda en el registro.
+- Hay dos clientes: el de consola y la interfaz web del servidor. Las miniaturas
+  de la galería se guardan solo en memoria: tras reiniciar el servidor se vuelven a generar.
 - El token de la interfaz web vive en `sessionStorage`; la política CSP estricta reduce el riesgo de robo por XSS, pero
   no lo elimina. Por eso el token dura solo 30 minutos.
 

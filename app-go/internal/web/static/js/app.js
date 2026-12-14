@@ -17,7 +17,7 @@ let temporizadorDeSesion = null;
 let limpiezaDePantalla = null;
 
 const PANTALLAS = [
-  { ruta: "#/imagenes", texto: "Imágenes", icono: "imagen", dibujar: mostrarImagenes, soloAdmin: false },
+  { ruta: "#/imagenes", texto: "Galería", icono: "imagen", dibujar: mostrarImagenes, soloAdmin: false },
   { ruta: "#/subir", texto: "Subir imagen", icono: "subir", dibujar: mostrarSubir, soloAdmin: false },
   { ruta: "#/usuarios", texto: "Usuarios", icono: "usuarios", dibujar: mostrarUsuarios, soloAdmin: true },
   { ruta: "#/estadisticas", texto: "Estadísticas", icono: "grafica", dibujar: mostrarEstadisticas, soloAdmin: true },
@@ -60,21 +60,26 @@ function dibujarMarco(yo) {
       // Si ya estás en esa pantalla, la dirección no cambia y el navegador no avisa: se redibuja a mano
       // (por ejemplo, para volver al formulario vacío después de subir una imagen).
       onclick: () => { if (location.hash === pantalla.ruta) mostrarPantallaActual(); } },
-      icono(pantalla.icono), h("span", {}, pantalla.texto)));
+      pantalla.texto));
   const selectorSede = h("select", { class: "seleccion", id: "sede", onchange: (evento) => sesion.cambiarSede(evento.target.value) },
     SEDES.map((sede) => h("option", { value: sede, selected: sede === sesion.sede() }, sede)));
 
+  // Franja de la bandera al borde izquierdo y una barra azul marino arriba: marca, secciones, y a la
+  // derecha la sede y quién eres. "Luxonare" queda callado en el rincón inferior.
   raiz.replaceChildren(h("div", { class: "aplicacion" },
-    h("nav", { class: "riel", "aria-label": "Principal" },
-      h("div", { class: "espina", "aria-hidden": "true" }),
-      h("div", { class: "marca" }, icono("escudo"), h("span", { class: "marca-texto" }, "Gestión segura", h("br"), "de imágenes")),
-      h("div", { class: "navegacion" }, enlaces),
-      h("div", { class: "riel-pie" },
-        h("div", { class: "perfil" }, h("span", { class: "perfil-nombre" }, yo.nombre), h("span", { class: "perfil-rol" }, yo.rol)),
-        h("div", { class: "campo" }, h("label", { for: "sede" }, "Sede de trabajo"), selectorSede),
-        h("div", { class: "sesion-tiempo", id: "sesion-tiempo", hidden: true }, icono("reloj"), h("span", { id: "sesion-texto" })),
-        h("button", { class: "boton boton-salir", type: "button", onclick: () => irAEntrada() }, icono("salir"), "Cerrar sesión"))),
-    h("main", { class: "contenido", id: "contenido", tabindex: "-1" })));
+    h("div", { class: "bandera", "aria-hidden": "true" }, h("span"), h("span"), h("span")),
+    h("header", { class: "cabecera" },
+      h("div", { class: "marca" }, icono("escudo"), h("span", { class: "producto" }, "Gestión segura de imágenes")),
+      h("nav", { class: "navegacion", "aria-label": "Principal" }, enlaces),
+      h("div", { class: "cabecera-derecha" },
+        h("div", { class: "campo" }, h("label", { for: "sede" }, "Sede"), selectorSede),
+        h("div", { class: "perfil" },
+          h("span", { class: "perfil-nombre" }, yo.nombre),
+          h("span", { class: "perfil-rol" }, yo.rol,
+            h("span", { class: "sesion-tiempo", id: "sesion-tiempo", hidden: true }, " · ", h("span", { id: "sesion-texto" })))),
+        h("button", { class: "boton-salir", type: "button", onclick: () => irAEntrada() }, icono("salir"), "Cerrar sesión"))),
+    h("main", { class: "contenido", id: "contenido", tabindex: "-1" }),
+    h("footer", { class: "pie-pagina" }, h("span", { class: "firma" }, "LUXONARE"))));
 }
 
 // ---------- pantallas ----------
@@ -91,7 +96,7 @@ function mostrarPantallaActual(yo = yoActual) {
     if (enlace.dataset.ruta === pantalla.ruta) enlace.setAttribute("aria-current", "page");
     else enlace.removeAttribute("aria-current");
   }
-  document.title = `${pantalla.texto} · Gestión segura de imágenes`;
+  document.title = `${pantalla.texto} · Luxonare`;
   limpiezaDePantalla = pantalla.dibujar(contenido, { yo }) || null;
 }
 
@@ -114,8 +119,8 @@ function iniciarTemporizador() {
     caja.hidden = false;
     caja.dataset.poco = String(segundosRestantes < 300);
     document.getElementById("sesion-texto").textContent = segundosRestantes >= 60
-      ? `Sesión: ${Math.ceil(segundosRestantes / 60)} min`
-      : `Sesión: ${segundosRestantes} s`;
+      ? `sesión ${Math.ceil(segundosRestantes / 60)} min`
+      : `sesión ${segundosRestantes} s`;
   };
   actualizar();
   temporizadorDeSesion = setInterval(actualizar, 15000);

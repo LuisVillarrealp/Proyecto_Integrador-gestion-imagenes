@@ -55,6 +55,11 @@ type entorno struct {
 }
 
 func nuevoEntorno(t *testing.T) *entorno {
+	return nuevoEntornoCon(t, func(r *registroFalso) Registrador { return r })
+}
+
+// nuevoEntornoCon permite cambiar el registrador (por ejemplo, uno que también sepa leer).
+func nuevoEntornoCon(t *testing.T, envolver func(*registroFalso) Registrador) *entorno {
 	t.Helper()
 	dir := t.TempDir()
 	arch, err := storage.NuevoArchivos(filepath.Join(dir, "imagenes"))
@@ -69,10 +74,12 @@ func nuevoEntorno(t *testing.T) *entorno {
 		"t-admin": usuarioDePrueba("u1", "Admin", models.RolAdministrador),
 		"t-autor": usuarioDePrueba("u2", "Autor", models.RolEmpleado, "Eliminatorias"),
 		"t-otro":  usuarioDePrueba("u3", "Otro", models.RolEmpleado, "Redes"),
+		// misma campaña que el autor, pero no es quien subió las imágenes
+		"t-companero": usuarioDePrueba("u4", "Compañero", models.RolEmpleado, "Eliminatorias"),
 	}
 	reg := &registroFalso{}
 	mux := http.NewServeMux()
-	NuevaAPI(services.NuevoImagenes(meta, arch), aut, reg).Rutas(mux)
+	NuevaAPI(services.NuevoImagenes(meta, arch), aut, envolver(reg)).Rutas(mux)
 	return &entorno{mux: mux, registro: reg}
 }
 
@@ -236,5 +243,49 @@ func TestSubirDemasiadoGrande(t *testing.T) {
 	}
 	if rec := e.peticion(http.MethodGet, "/imagenes", "t-admin", "", nil); strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Errorf("no debía guardarse nada, listado: %s", rec.Body)
+	}
+}
+
+func TestMiniaturaHTTP(t *testing.T) {
+	e := nuevoEntorno(t)
+	rec := subir(t, e, "t-autor", "foto.png", pngDePrueba(t), "confidencial")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("subir: %d %s", rec.Code, rec.Body)
+	}
+	var creada models.Imagen
+	if err := json.Unmarshal(rec.Body.Bytes(), &creada); err != nil {
+		t.Fatal(err)
+	}
+	ruta := "/imagenes/" + creada.ID() + "/miniatura"
+
+	// Sin token: 401. Otra campaña: 403. Inexistente: 404.
+	if rec := e.peticion(http.MethodGet, ruta, "", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("sin token: %d", rec.Code)
+	}
+	if rec := e.peticion(http.MethodGet, ruta, "t-otro", "", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("otra campaña: %d", rec.Code)
+	}
+	if rec := e.peticion(http.MethodGet, "/imagenes/no-existe/miniatura", "t-autor", "", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("inexistente: %d", rec.Code)
+	}
+
+	// Autor: 200, JPEG, sin Content-Disposition, y se registra como "miniatura".
+	rec = e.peticion(http.MethodGet, ruta, "t-autor", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("autor: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("Content-Type") != "image/jpeg" || rec.Header().Get("Content-Disposition") != "" {
+		t.Errorf("cabeceras inesperadas: %v", rec.Header())
+	}
+	e.registro.mu.Lock()
+	defer e.registro.mu.Unlock()
+	ultimo := e.registro.eventos[len(e.registro.eventos)-1]
+	if ultimo.Operacion != "miniatura" || ultimo.Resultado != "ok" {
+		t.Errorf("evento = %+v, esperaba operación miniatura/ok", ultimo)
+	}
+	for _, evento := range e.registro.eventos {
+		if evento.Operacion == "descargar" {
+			t.Error("ver una miniatura no debe contar como descarga")
+		}
 	}
 }

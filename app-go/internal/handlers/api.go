@@ -39,6 +39,7 @@ type ServicioImagenes interface {
 	Subir(usuario models.Usuario, meta models.MetaImagen, datosArchivo io.Reader) (models.Imagen, error)
 	Listar(usuario models.Usuario, filtro models.Filtro) []models.Imagen
 	Descargar(usuario models.Usuario, id string) (models.Imagen, io.ReadCloser, error)
+	Miniatura(usuario models.Usuario, id string) (models.Imagen, []byte, error)
 	Actualizar(usuario models.Usuario, id string, nuevaMeta models.MetaImagen) (models.Imagen, error)
 	Eliminar(usuario models.Usuario, id string) error
 }
@@ -74,6 +75,8 @@ func (api *API) Rutas(enrutador *http.ServeMux) {
 	enrutador.HandleFunc("POST /imagenes", api.autenticado("subir", api.subir))
 	enrutador.HandleFunc("GET /imagenes", api.autenticado("listar", api.listar))
 	enrutador.HandleFunc("GET /imagenes/{id}", api.autenticado("descargar", api.descargar))
+	enrutador.HandleFunc("GET /imagenes/{id}/miniatura", api.autenticado("miniatura", api.miniatura))
+	enrutador.HandleFunc("GET /imagenes/{id}/accesos", api.autenticado("accesos", api.accesos))
 	enrutador.HandleFunc("PATCH /imagenes/{id}", api.autenticado("actualizar", api.actualizar))
 	enrutador.HandleFunc("DELETE /imagenes/{id}", api.autenticado("eliminar", api.eliminar))
 	enrutador.HandleFunc("GET /estadisticas", api.autenticado("estadisticas", api.estadisticas))
@@ -307,6 +310,28 @@ func (api *API) descargar(respuesta http.ResponseWriter, peticion *http.Request,
 		return resultado{recurso: id, tamano: imagen.Tamano(), err: err, escrito: true}
 	}
 	return resultado{recurso: id, campana: imagen.Campana(), tamano: imagen.Tamano()}
+}
+
+// GET /imagenes/{id}/miniatura — versión liviana (JPEG de hasta 480 px) para la
+// galería. Tiene las mismas reglas de visibilidad que la descarga, pero se
+// registra como "miniatura" y no como "descargar", para que ver la galería no
+// infle las estadísticas de descargas.
+func (api *API) miniatura(respuesta http.ResponseWriter, peticion *http.Request, usuario models.Usuario) resultado {
+	id := peticion.PathValue("id")
+	imagen, contenido, err := api.servicio.Miniatura(usuario, id)
+	if err != nil {
+		return resultado{recurso: id, err: err}
+	}
+	respuesta.Header().Set("Content-Type", "image/jpeg")
+	respuesta.Header().Set("Content-Length", strconv.Itoa(len(contenido)))
+	// Sin Content-Disposition: es para mostrarse, no para guardarse.
+	respuesta.Header().Set("Cache-Control", "private, no-store")
+	respuesta.WriteHeader(http.StatusOK)
+	if _, err := respuesta.Write(contenido); err != nil {
+		log.Printf("miniatura de %s interrumpida: %v", id, err)
+		return resultado{recurso: id, err: err, escrito: true}
+	}
+	return resultado{recurso: id, campana: imagen.Campana()}
 }
 
 // PATCH /imagenes/{id} — cuerpo JSON con nombre, campana, etiquetas y confidencialidad.

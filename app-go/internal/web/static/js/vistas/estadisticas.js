@@ -9,7 +9,7 @@ import { h, icono, reemplazarHijos, formatearNumero, formatearTamano, textoDeErr
 import { pedirJson } from "../api.js";
 
 const NOMBRE_DE_OPERACION = {
-  subir: "Subidas", listar: "Consultas de la lista", descargar: "Descargas", actualizar: "Cambios de datos", eliminar: "Eliminaciones",
+  subir: "Subidas", miniatura: "Miniaturas de la galería", accesos: "Consultas de quién la vio", listar: "Consultas de la lista", descargar: "Descargas", actualizar: "Cambios de datos", eliminar: "Eliminaciones",
   login: "Inicios de sesión", registro: "Registros de cuenta", usuarios: "Listados de usuarios", "gestionar-usuario": "Gestión de usuarios",
   desbloquear: "Desbloqueos", estadisticas: "Consultas de estadísticas", yo: "Verificaciones de sesión",
 };

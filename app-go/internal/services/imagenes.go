@@ -42,6 +42,8 @@ type Imagenes struct {
 	metadatos *storage.Metadatos
 	archivos  *storage.Archivos
 	reloj     func() time.Time // se reemplaza en las pruebas para fijar la hora
+	// miniaturas guarda en memoria las miniaturas ya generadas (ver miniatura.go).
+	miniaturas almacenMiniaturas
 }
 
 // NuevoImagenes crea el servicio con su almacenamiento.
@@ -242,6 +244,8 @@ func (servicio *Imagenes) Eliminar(usuario models.Usuario, id string) error {
 	if err := servicio.archivos.Eliminar(imagen.NombreArchivo()); err != nil && !errors.Is(err, models.ErrNoEncontrado) {
 		return fmt.Errorf("eliminar archivo: %w", err)
 	}
+	// La miniatura guardada ya no corresponde a nada.
+	servicio.miniaturas.olvidar(id)
 	// Luego borra los metadatos.
 	return servicio.metadatos.Eliminar(id)
 }
